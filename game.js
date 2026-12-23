@@ -363,12 +363,129 @@
     }
   }
 
+  const ION_CONFIG = {
+    MAX_IONS: 24,
+    MAX_TRAIL: 14,
+    MAX_SPEED: 240,
+    SPAWN_INTERVAL: 1.35,
+    SPAWN_X: 582,
+    SPAWN_Y: 210,
+  };
+
+  let ions = [];
+  let spawnTimer = 0;
+  let lastTimestamp = 0;
+  let rafId = null;
+
+  function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  function spawnIon() {
+    if (ions.length >= ION_CONFIG.MAX_IONS) {
+      return;
+    }
+
+    const charge = Math.random() < 0.5 ? 1 : -1;
+    const vx = 55 + Math.random() * 35;
+    const vy = (Math.random() - 0.5) * 24;
+
+    ions.push({
+      x: ION_CONFIG.SPAWN_X,
+      y: ION_CONFIG.SPAWN_Y + (Math.random() - 0.5) * 8,
+      vx,
+      vy,
+      ax: 6,
+      ay: 28,
+      radius: 7,
+      charge,
+      state: "active",
+      trail: [],
+    });
+  }
+
+  function updateIons(dt) {
+    spawnTimer += dt;
+    if (spawnTimer >= ION_CONFIG.SPAWN_INTERVAL) {
+      spawnTimer = 0;
+      spawnIon();
+    }
+
+    for (const ion of ions) {
+      if (ion.state !== "active") {
+        continue;
+      }
+
+      ion.trail.push({ x: ion.x, y: ion.y });
+      if (ion.trail.length > ION_CONFIG.MAX_TRAIL) {
+        ion.trail.shift();
+      }
+
+      ion.vx += ion.ax * dt;
+      ion.vy += ion.ay * dt;
+
+      const speed = Math.hypot(ion.vx, ion.vy);
+      if (speed > ION_CONFIG.MAX_SPEED) {
+        const scale = ION_CONFIG.MAX_SPEED / speed;
+        ion.vx *= scale;
+        ion.vy *= scale;
+      }
+
+      ion.x += ion.vx * dt;
+      ion.y += ion.vy * dt;
+
+      if (
+        ion.x < -30 ||
+        ion.x > LOGICAL_WIDTH + 30 ||
+        ion.y < -30 ||
+        ion.y > LOGICAL_HEIGHT + 30
+      ) {
+        ion.state = "expired";
+      }
+    }
+
+    ions = ions.filter((ion) => ion.state === "active");
+  }
+
+  function drawIons() {
+    for (const ion of ions) {
+      const baseRgb = ion.charge > 0 ? "224, 108, 117" : "90, 169, 230";
+
+      // Subtle motion trail
+      for (let i = 0; i < ion.trail.length; i++) {
+        const pt = ion.trail[i];
+        const alpha = ((i + 1) / ion.trail.length) * 0.35;
+        const r = ion.radius * (0.35 + (i / ion.trail.length) * 0.45);
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${baseRgb}, ${alpha.toFixed(3)})`;
+        ctx.fill();
+      }
+
+      // Outer glow
+      ctx.beginPath();
+      ctx.arc(ion.x, ion.y, ion.radius + 3, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(${baseRgb}, 0.22)`;
+      ctx.fill();
+
+      // Ion core
+      ctx.beginPath();
+      ctx.arc(ion.x, ion.y, ion.radius, 0, Math.PI * 2);
+      ctx.fillStyle = `rgb(${baseRgb})`;
+      ctx.fill();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+    }
+  }
+
   function drawReadyScreen() {
     drawLoftBackground();
     drawLoomStructure();
     drawWindingTube();
     drawQuadrupoleApparatus();
     drawOutputChutes();
+    drawIons();
 
     // Subtle HUD header
     ctx.textAlign = "left";
@@ -380,7 +497,7 @@
     ctx.textAlign = "right";
     ctx.fillStyle = "#9aa7c7";
     ctx.font = "400 13px system-ui, -apple-system, sans-serif";
-    ctx.fillText("Weaving Loft — Press Esc for Start", LOGICAL_WIDTH - 24, 22);
+    ctx.fillText("Space: Spawn Test Ion | Esc: Start", LOGICAL_WIDTH - 24, 22);
   }
 
   function render() {
@@ -391,12 +508,50 @@
     }
   }
 
+  function animationLoop(timestamp) {
+    if (currentState !== STATE.READY) {
+      rafId = null;
+      return;
+    }
+
+    if (!lastTimestamp) {
+      lastTimestamp = timestamp;
+    }
+    const dt = clamp((timestamp - lastTimestamp) / 1000, 0, 0.05);
+    lastTimestamp = timestamp;
+
+    updateIons(dt);
+    render();
+
+    rafId = window.requestAnimationFrame(animationLoop);
+  }
+
+  function startLoop() {
+    if (rafId !== null) {
+      return;
+    }
+    lastTimestamp = 0;
+    rafId = window.requestAnimationFrame(animationLoop);
+  }
+
+  function stopLoop() {
+    if (rafId !== null) {
+      window.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    lastTimestamp = 0;
+  }
+
   function startGame() {
     if (currentState === STATE.START) {
       currentState = STATE.READY;
       hoveredStartButton = false;
       canvas.style.cursor = "default";
+      ions = [];
+      spawnTimer = 0;
+      spawnIon();
       render();
+      startLoop();
     }
   }
 
@@ -427,7 +582,11 @@
     if (currentState === STATE.START && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();
       startGame();
+    } else if (currentState === STATE.READY && event.key === " ") {
+      event.preventDefault();
+      spawnIon();
     } else if (currentState === STATE.READY && event.key === "Escape") {
+      stopLoop();
       currentState = STATE.START;
       render();
     }
