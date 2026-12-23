@@ -285,27 +285,67 @@
     ctx.restore();
   }
 
+  const QUADRUPOLE_CONFIG = {
+    CENTER_X: 665,
+    CENTER_Y: 240,
+    ACTIVE_RADIUS: 130,
+    SWITCH_INTERVAL: 1.6,
+    FIELD_STRENGTH: 190,
+    MAX_ACCEL: 320,
+    CONFIGS: [
+      {
+        name: "A",
+        polarity: 1,
+        poles: [
+          { dx: -44, dy: -44, color: "#e06c75", label: "N" },
+          { dx: 44, dy: -44, color: "#5aa9e6", label: "S" },
+          { dx: -44, dy: 44, color: "#5aa9e6", label: "S" },
+          { dx: 44, dy: 44, color: "#e06c75", label: "N" },
+        ],
+      },
+      {
+        name: "B",
+        polarity: -1,
+        poles: [
+          { dx: -44, dy: -44, color: "#5aa9e6", label: "S" },
+          { dx: 44, dy: -44, color: "#e06c75", label: "N" },
+          { dx: -44, dy: 44, color: "#e06c75", label: "N" },
+          { dx: 44, dy: 44, color: "#5aa9e6", label: "S" },
+        ],
+      },
+    ],
+  };
+
+  const quadrupoleState = {
+    activeConfig: 0,
+    switchTimer: 0,
+  };
+
   function drawQuadrupoleApparatus() {
-    const cx = 665;
-    const cy = 240;
+    const cx = QUADRUPOLE_CONFIG.CENTER_X;
+    const cy = QUADRUPOLE_CONFIG.CENTER_Y;
+    const currentCfg = QUADRUPOLE_CONFIG.CONFIGS[quadrupoleState.activeConfig];
+
+    // Subtle field reach indicator
+    ctx.beginPath();
+    ctx.arc(cx, cy, QUADRUPOLE_CONFIG.ACTIVE_RADIUS, 0, Math.PI * 2);
+    ctx.strokeStyle =
+      currentCfg.polarity > 0
+        ? "rgba(224, 108, 117, 0.16)"
+        : "rgba(90, 169, 230, 0.16)";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
 
     // Interactive apparatus housing (high-contrast foreground)
     drawRoundedRect(cx - 86, cy - 86, 172, 172, 18);
     ctx.fillStyle = "#1f2840";
     ctx.fill();
-    ctx.strokeStyle = "#7aa2f7";
+    ctx.strokeStyle = currentCfg.polarity > 0 ? "#e06c75" : "#5aa9e6";
     ctx.lineWidth = 2.5;
     ctx.stroke();
 
     // Four quadrupole poles (N / S alternating)
-    const poles = [
-      { dx: -44, dy: -44, color: "#e06c75", label: "N" },
-      { dx: 44, dy: -44, color: "#5aa9e6", label: "S" },
-      { dx: -44, dy: 44, color: "#5aa9e6", label: "S" },
-      { dx: 44, dy: 44, color: "#e06c75", label: "N" },
-    ];
-
-    for (const pole of poles) {
+    for (const pole of currentCfg.poles) {
       ctx.beginPath();
       ctx.arc(cx + pole.dx, cy + pole.dy, 22, 0, Math.PI * 2);
       ctx.fillStyle = "#13192b";
@@ -328,11 +368,11 @@
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Label
+    // Label with active configuration
     ctx.fillStyle = "#9aa7c7";
     ctx.font = "600 12px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillText("QUADRUPOLE", cx, cy + 104);
+    ctx.fillText(`QUADRUPOLE [${currentCfg.name}]`, cx, cy + 104);
   }
 
   function drawOutputChutes() {
@@ -404,7 +444,44 @@
     });
   }
 
+  function computeQuadrupoleForce(ion) {
+    const dx = ion.x - QUADRUPOLE_CONFIG.CENTER_X;
+    const dy = ion.y - QUADRUPOLE_CONFIG.CENTER_Y;
+    const dist = Math.hypot(dx, dy);
+
+    if (!Number.isFinite(dist) || dist > QUADRUPOLE_CONFIG.ACTIVE_RADIUS) {
+      return { fx: 0, fy: 0 };
+    }
+
+    const falloff = 1 - dist / QUADRUPOLE_CONFIG.ACTIVE_RADIUS;
+    const polarity = QUADRUPOLE_CONFIG.CONFIGS[quadrupoleState.activeConfig].polarity;
+    const nx = dx / QUADRUPOLE_CONFIG.ACTIVE_RADIUS;
+    const ny = dy / QUADRUPOLE_CONFIG.ACTIVE_RADIUS;
+
+    const fx = clamp(
+      ion.charge * polarity * -nx * QUADRUPOLE_CONFIG.FIELD_STRENGTH * falloff,
+      -QUADRUPOLE_CONFIG.MAX_ACCEL,
+      QUADRUPOLE_CONFIG.MAX_ACCEL
+    );
+    const fy = clamp(
+      ion.charge * polarity * ny * QUADRUPOLE_CONFIG.FIELD_STRENGTH * falloff,
+      -QUADRUPOLE_CONFIG.MAX_ACCEL,
+      QUADRUPOLE_CONFIG.MAX_ACCEL
+    );
+
+    return {
+      fx: Number.isFinite(fx) ? fx : 0,
+      fy: Number.isFinite(fy) ? fy : 0,
+    };
+  }
+
   function updateIons(dt) {
+    quadrupoleState.switchTimer += dt;
+    if (quadrupoleState.switchTimer >= QUADRUPOLE_CONFIG.SWITCH_INTERVAL) {
+      quadrupoleState.switchTimer = 0;
+      quadrupoleState.activeConfig = quadrupoleState.activeConfig === 0 ? 1 : 0;
+    }
+
     spawnTimer += dt;
     if (spawnTimer >= ION_CONFIG.SPAWN_INTERVAL) {
       spawnTimer = 0;
@@ -421,8 +498,17 @@
         ion.trail.shift();
       }
 
-      ion.vx += ion.ax * dt;
-      ion.vy += ion.ay * dt;
+      const { fx, fy } = computeQuadrupoleForce(ion);
+      const totalAx = clamp(ion.ax + fx, -QUADRUPOLE_CONFIG.MAX_ACCEL, QUADRUPOLE_CONFIG.MAX_ACCEL);
+      const totalAy = clamp(ion.ay + fy, -QUADRUPOLE_CONFIG.MAX_ACCEL, QUADRUPOLE_CONFIG.MAX_ACCEL);
+
+      ion.vx += totalAx * dt;
+      ion.vy += totalAy * dt;
+
+      if (!Number.isFinite(ion.vx) || !Number.isFinite(ion.vy)) {
+        ion.vx = 0;
+        ion.vy = 0;
+      }
 
       const speed = Math.hypot(ion.vx, ion.vy);
       if (speed > ION_CONFIG.MAX_SPEED) {
@@ -435,6 +521,8 @@
       ion.y += ion.vy * dt;
 
       if (
+        !Number.isFinite(ion.x) ||
+        !Number.isFinite(ion.y) ||
         ion.x < -30 ||
         ion.x > LOGICAL_WIDTH + 30 ||
         ion.y < -30 ||
@@ -497,7 +585,7 @@
     ctx.textAlign = "right";
     ctx.fillStyle = "#9aa7c7";
     ctx.font = "400 13px system-ui, -apple-system, sans-serif";
-    ctx.fillText("Space: Spawn Test Ion | Esc: Start", LOGICAL_WIDTH - 24, 22);
+    ctx.fillText("Space: Spawn | F: Flip Field | Esc: Start", LOGICAL_WIDTH - 24, 22);
   }
 
   function render() {
@@ -585,6 +673,9 @@
     } else if (currentState === STATE.READY && event.key === " ") {
       event.preventDefault();
       spawnIon();
+    } else if (currentState === STATE.READY && (event.key === "f" || event.key === "F")) {
+      quadrupoleState.activeConfig = quadrupoleState.activeConfig === 0 ? 1 : 0;
+      quadrupoleState.switchTimer = 0;
     } else if (currentState === STATE.READY && event.key === "Escape") {
       stopLoop();
       currentState = STATE.START;
