@@ -140,23 +140,247 @@
     );
   }
 
-  function drawReadyScreen() {
-    drawBackground();
+  function drawLoftBackground() {
+    // Deep loft backdrop gradient
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, LOGICAL_HEIGHT);
+    bgGrad.addColorStop(0, "#141824");
+    bgGrad.addColorStop(0.55, "#1b2133");
+    bgGrad.addColorStop(1, "#121521");
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
 
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
+    // Distant timber rafters & loft beams (scenery layer)
+    ctx.fillStyle = "#191e2e";
+    ctx.fillRect(0, 0, LOGICAL_WIDTH, 44);
+    ctx.fillStyle = "#22293d";
+    ctx.fillRect(0, 44, LOGICAL_WIDTH, 8);
 
-    ctx.fillStyle = "#e6edf7";
-    ctx.font = "600 28px system-ui, -apple-system, sans-serif";
-    ctx.fillText("G1464: Loom Quadrupole", LOGICAL_WIDTH / 2, LOGICAL_HEIGHT / 2 - 20);
+    // Angled roof trusses
+    ctx.strokeStyle = "#232a3f";
+    ctx.lineWidth = 10;
+    for (let x = 80; x < LOGICAL_WIDTH; x += 220) {
+      ctx.beginPath();
+      ctx.moveTo(x, 44);
+      ctx.lineTo(x + 60, 0);
+      ctx.stroke();
 
+      ctx.beginPath();
+      ctx.moveTo(x + 110, 44);
+      ctx.lineTo(x + 50, 0);
+      ctx.stroke();
+    }
+
+    // Soft clerestory light shafts
+    const lightGrad = ctx.createLinearGradient(180, 44, 340, 460);
+    lightGrad.addColorStop(0, "rgba(255, 224, 178, 0.06)");
+    lightGrad.addColorStop(1, "rgba(255, 224, 178, 0)");
+    ctx.fillStyle = lightGrad;
+    ctx.beginPath();
+    ctx.moveTo(140, 44);
+    ctx.lineTo(300, 44);
+    ctx.lineTo(440, 520);
+    ctx.lineTo(200, 520);
+    ctx.closePath();
+    ctx.fill();
+
+    // Loft floorboards
+    ctx.fillStyle = "#1a171c";
+    ctx.fillRect(0, 548, LOGICAL_WIDTH, LOGICAL_HEIGHT - 548);
+    ctx.strokeStyle = "#2a232b";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 548);
+    ctx.lineTo(LOGICAL_WIDTH, 548);
+    ctx.stroke();
+
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
+    ctx.lineWidth = 1;
+    for (let y = 568; y < LOGICAL_HEIGHT; y += 22) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(LOGICAL_WIDTH, y);
+      ctx.stroke();
+    }
+  }
+
+  function drawLoomStructure() {
+    // Main wooden loom frame (midground scenery)
+    const loomX = 110;
+    const loomY = 96;
+    const loomW = 360;
+    const loomH = 452;
+
+    // Uprights
+    ctx.fillStyle = "#3b2c26";
+    ctx.fillRect(loomX, loomY, 22, loomH);
+    ctx.fillRect(loomX + loomW - 22, loomY, 22, loomH);
+
+    // Top & bottom crossbeams
+    ctx.fillStyle = "#4a3730";
+    ctx.fillRect(loomX - 10, loomY, loomW + 20, 20);
+    ctx.fillRect(loomX - 10, loomY + loomH - 28, loomW + 20, 24);
+
+    // Heddle bar
+    ctx.fillStyle = "#5c453c";
+    ctx.fillRect(loomX + 18, loomY + 135, loomW - 36, 10);
+
+    // Warp threads (vertical tensioned threads)
+    const warpStartX = loomX + 42;
+    const warpEndX = loomX + loomW - 42;
+    const warpCount = 16;
+    const warpStep = (warpEndX - warpStartX) / (warpCount - 1);
+
+    for (let i = 0; i < warpCount; i++) {
+      const wx = warpStartX + i * warpStep;
+      ctx.strokeStyle = i % 2 === 0 ? "rgba(229, 214, 188, 0.55)" : "rgba(196, 180, 154, 0.4)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(wx, loomY + 20);
+      ctx.lineTo(wx, loomY + loomH - 28);
+      ctx.stroke();
+    }
+
+    // Woven tapestry section (weft threads interlaced)
+    const weaveTop = loomY + 210;
+    const weaveRows = 14;
+    const weftColors = ["#d97757", "#e6b86a", "#5aa9e6", "#d97757"];
+
+    for (let r = 0; r < weaveRows; r++) {
+      const wy = weaveTop + r * 11;
+      ctx.strokeStyle = weftColors[r % weftColors.length];
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(warpStartX - 4, wy);
+      ctx.lineTo(warpEndX + 4, wy);
+      ctx.stroke();
+    }
+  }
+
+  function drawWindingTube() {
+    // Winding tube connecting loom to quadrupole apparatus
+    ctx.save();
+    ctx.strokeStyle = "#2b354f";
+    ctx.lineWidth = 22;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(456, 260);
+    ctx.bezierCurveTo(510, 260, 520, 210, 580, 210);
+    ctx.stroke();
+
+    // Inner glass/brass highlight
+    ctx.strokeStyle = "rgba(122, 162, 247, 0.35)";
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(456, 260);
+    ctx.bezierCurveTo(510, 260, 520, 210, 580, 210);
+    ctx.stroke();
+
+    // Active thread passing through winding tube
+    ctx.strokeStyle = "#f2c166";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(448, 260);
+    ctx.bezierCurveTo(510, 260, 520, 210, 585, 210);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawQuadrupoleApparatus() {
+    const cx = 665;
+    const cy = 240;
+
+    // Interactive apparatus housing (high-contrast foreground)
+    drawRoundedRect(cx - 86, cy - 86, 172, 172, 18);
+    ctx.fillStyle = "#1f2840";
+    ctx.fill();
+    ctx.strokeStyle = "#7aa2f7";
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Four quadrupole poles (N / S alternating)
+    const poles = [
+      { dx: -44, dy: -44, color: "#e06c75", label: "N" },
+      { dx: 44, dy: -44, color: "#5aa9e6", label: "S" },
+      { dx: -44, dy: 44, color: "#5aa9e6", label: "S" },
+      { dx: 44, dy: 44, color: "#e06c75", label: "N" },
+    ];
+
+    for (const pole of poles) {
+      ctx.beginPath();
+      ctx.arc(cx + pole.dx, cy + pole.dy, 22, 0, Math.PI * 2);
+      ctx.fillStyle = "#13192b";
+      ctx.fill();
+      ctx.strokeStyle = pole.color;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.fillStyle = pole.color;
+      ctx.font = "700 13px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(pole.label, cx + pole.dx, cy + pole.dy);
+    }
+
+    // Center field ring
+    ctx.beginPath();
+    ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(242, 193, 102, 0.7)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Label
     ctx.fillStyle = "#9aa7c7";
-    ctx.font = "400 16px system-ui, -apple-system, sans-serif";
-    ctx.fillText(
-      "Project initialized (Phase 01). Press Esc to return to Start.",
-      LOGICAL_WIDTH / 2,
-      LOGICAL_HEIGHT / 2 + 20
-    );
+    ctx.font = "600 12px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("QUADRUPOLE", cx, cy + 104);
+  }
+
+  function drawOutputChutes() {
+    const chutes = [
+      { x: 605, y: 365, label: "CHUTE A", accent: "#e06c75" },
+      { x: 725, y: 365, label: "CHUTE B", accent: "#5aa9e6" },
+    ];
+
+    for (const chute of chutes) {
+      // Chute body
+      drawRoundedRect(chute.x - 38, chute.y, 76, 155, 10);
+      ctx.fillStyle = "#1d2438";
+      ctx.fill();
+      ctx.strokeStyle = chute.accent;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Chute mouth
+      ctx.fillStyle = "#0e1320";
+      ctx.fillRect(chute.x - 26, chute.y + 10, 52, 16);
+
+      // Chute label
+      ctx.fillStyle = "#cfd8ea";
+      ctx.font = "600 11px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(chute.label, chute.x, chute.y + 172);
+    }
+  }
+
+  function drawReadyScreen() {
+    drawLoftBackground();
+    drawLoomStructure();
+    drawWindingTube();
+    drawQuadrupoleApparatus();
+    drawOutputChutes();
+
+    // Subtle HUD header
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#e6edf7";
+    ctx.font = "600 16px system-ui, -apple-system, sans-serif";
+    ctx.fillText("G1464: Loom Quadrupole", 24, 22);
+
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#9aa7c7";
+    ctx.font = "400 13px system-ui, -apple-system, sans-serif";
+    ctx.fillText("Weaving Loft — Press Esc for Start", LOGICAL_WIDTH - 24, 22);
   }
 
   function render() {
