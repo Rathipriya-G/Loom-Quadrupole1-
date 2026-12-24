@@ -256,32 +256,111 @@
     }
   }
 
-  function drawWindingTube() {
-    // Winding tube connecting loom to quadrupole apparatus
-    ctx.save();
-    ctx.strokeStyle = "#2b354f";
-    ctx.lineWidth = 22;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(456, 260);
-    ctx.bezierCurveTo(510, 260, 520, 210, 580, 210);
-    ctx.stroke();
+  const TUBE_GEOMETRY = {
+    p0: { x: 456, y: 260 },
+    p1: { x: 510, y: 260 },
+    p2: { x: 520, y: 210 },
+    p3: { x: 580, y: 210 },
+    INNER_RADIUS: 13,
+    WALL_THICKNESS: 5,
+    SAMPLE_COUNT: 32,
+  };
 
-    // Inner glass/brass highlight
-    ctx.strokeStyle = "rgba(122, 162, 247, 0.35)";
-    ctx.lineWidth = 10;
+  function evalCubicBezier(p0, p1, p2, p3, t) {
+    const u = 1 - t;
+    const tt = t * t;
+    const uu = u * u;
+    const uuu = uu * u;
+    const ttt = tt * t;
+    return {
+      x: uuu * p0.x + 3 * uu * t * p1.x + 3 * u * tt * p2.x + ttt * p3.x,
+      y: uuu * p0.y + 3 * uu * t * p1.y + 3 * u * tt * p2.y + ttt * p3.y,
+    };
+  }
+
+  function buildTubeSamples() {
+    const samples = [];
+    const { p0, p1, p2, p3, SAMPLE_COUNT } = TUBE_GEOMETRY;
+    for (let i = 0; i <= SAMPLE_COUNT; i++) {
+      const t = i / SAMPLE_COUNT;
+      const pt = evalCubicBezier(p0, p1, p2, p3, t);
+      samples.push({ x: pt.x, y: pt.y, t });
+    }
+    return samples;
+  }
+
+  const TUBE_SAMPLES = buildTubeSamples();
+
+  function findClosestTubePoint(x, y) {
+    let bestDistSq = Infinity;
+    let best = { x: TUBE_SAMPLES[0].x, y: TUBE_SAMPLES[0].y, dist: 0, t: 0, tx: 1, ty: 0 };
+
+    for (let i = 0; i < TUBE_SAMPLES.length - 1; i++) {
+      const a = TUBE_SAMPLES[i];
+      const b = TUBE_SAMPLES[i + 1];
+      const abx = b.x - a.x;
+      const aby = b.y - a.y;
+      const lenSq = abx * abx + aby * aby;
+      if (lenSq === 0) {
+        continue;
+      }
+      const proj = clamp(((x - a.x) * abx + (y - a.y) * aby) / lenSq, 0, 1);
+      const cx = a.x + abx * proj;
+      const cy = a.y + aby * proj;
+      const dx = x - cx;
+      const dy = y - cy;
+      const distSq = dx * dx + dy * dy;
+
+      if (distSq < bestDistSq) {
+        bestDistSq = distSq;
+        const len = Math.sqrt(lenSq);
+        best = {
+          x: cx,
+          y: cy,
+          dist: Math.sqrt(distSq),
+          t: a.t + (b.t - a.t) * proj,
+          tx: abx / len,
+          ty: aby / len,
+        };
+      }
+    }
+    return best;
+  }
+
+  function strokeTubePolyline() {
     ctx.beginPath();
-    ctx.moveTo(456, 260);
-    ctx.bezierCurveTo(510, 260, 520, 210, 580, 210);
+    ctx.moveTo(TUBE_SAMPLES[0].x, TUBE_SAMPLES[0].y);
+    for (let i = 1; i < TUBE_SAMPLES.length; i++) {
+      ctx.lineTo(TUBE_SAMPLES[i].x, TUBE_SAMPLES[i].y);
+    }
     ctx.stroke();
+  }
+
+  function drawWindingTube() {
+    // Winding tube rendered directly from TUBE_SAMPLES so visuals match collision geometry
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    // Outer casing
+    ctx.strokeStyle = "#2b354f";
+    ctx.lineWidth = (TUBE_GEOMETRY.INNER_RADIUS + TUBE_GEOMETRY.WALL_THICKNESS) * 2;
+    strokeTubePolyline();
+
+    // Inner allowed passage
+    ctx.strokeStyle = "#101624";
+    ctx.lineWidth = TUBE_GEOMETRY.INNER_RADIUS * 2;
+    strokeTubePolyline();
+
+    // Subtle glass highlight
+    ctx.strokeStyle = "rgba(122, 162, 247, 0.18)";
+    ctx.lineWidth = TUBE_GEOMETRY.INNER_RADIUS * 1.1;
+    strokeTubePolyline();
 
     // Active thread passing through winding tube
-    ctx.strokeStyle = "#f2c166";
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(448, 260);
-    ctx.bezierCurveTo(510, 260, 520, 210, 585, 210);
-    ctx.stroke();
+    ctx.strokeStyle = "rgba(242, 193, 102, 0.55)";
+    ctx.lineWidth = 2;
+    strokeTubePolyline();
     ctx.restore();
   }
 
@@ -427,19 +506,24 @@
     }
 
     const charge = Math.random() < 0.5 ? 1 : -1;
-    const vx = 55 + Math.random() * 35;
-    const vy = (Math.random() - 0.5) * 24;
+    const radius = 6;
+    const maxJitter = TUBE_GEOMETRY.INNER_RADIUS - radius - 1;
+    const vx = 75 + Math.random() * 25;
+    const vy = (Math.random() - 0.5) * 18;
 
     ions.push({
-      x: ION_CONFIG.SPAWN_X,
-      y: ION_CONFIG.SPAWN_Y + (Math.random() - 0.5) * 8,
+      x: TUBE_GEOMETRY.p0.x,
+      y: TUBE_GEOMETRY.p0.y + (Math.random() - 0.5) * 2 * maxJitter,
       vx,
       vy,
       ax: 6,
-      ay: 28,
-      radius: 7,
+      ay: 24,
+      radius,
       charge,
       state: "active",
+      inTube: true,
+      enteredTube: true,
+      exitedTube: false,
       trail: [],
     });
   }
@@ -498,27 +582,67 @@
         ion.trail.shift();
       }
 
-      const { fx, fy } = computeQuadrupoleForce(ion);
-      const totalAx = clamp(ion.ax + fx, -QUADRUPOLE_CONFIG.MAX_ACCEL, QUADRUPOLE_CONFIG.MAX_ACCEL);
-      const totalAy = clamp(ion.ay + fy, -QUADRUPOLE_CONFIG.MAX_ACCEL, QUADRUPOLE_CONFIG.MAX_ACCEL);
+      if (ion.inTube) {
+        const closest = findClosestTubePoint(ion.x, ion.y);
 
-      ion.vx += totalAx * dt;
-      ion.vy += totalAy * dt;
+        // Gentle guidance along the tube tangent
+        const guideAccel = 85;
+        ion.vx += closest.tx * guideAccel * dt;
+        ion.vy += closest.ty * guideAccel * dt;
 
-      if (!Number.isFinite(ion.vx) || !Number.isFinite(ion.vy)) {
-        ion.vx = 0;
-        ion.vy = 0;
+        const speed = Math.hypot(ion.vx, ion.vy);
+        if (speed > ION_CONFIG.MAX_SPEED) {
+          const scale = ION_CONFIG.MAX_SPEED / speed;
+          ion.vx *= scale;
+          ion.vy *= scale;
+        }
+
+        ion.x += ion.vx * dt;
+        ion.y += ion.vy * dt;
+
+        // Re-check against tube walls after integration
+        const postClosest = findClosestTubePoint(ion.x, ion.y);
+        if (postClosest.t >= 0.98 && ion.x >= TUBE_GEOMETRY.p3.x - 2) {
+          ion.inTube = false;
+          ion.exitedTube = true;
+        } else {
+          const maxOffset = TUBE_GEOMETRY.INNER_RADIUS - ion.radius;
+          if (postClosest.dist > maxOffset && postClosest.dist > 0) {
+            const nx = (ion.x - postClosest.x) / postClosest.dist;
+            const ny = (ion.y - postClosest.y) / postClosest.dist;
+            ion.x = postClosest.x + nx * maxOffset;
+            ion.y = postClosest.y + ny * maxOffset;
+
+            const vDotN = ion.vx * nx + ion.vy * ny;
+            if (vDotN > 0) {
+              ion.vx -= 1.4 * vDotN * nx;
+              ion.vy -= 1.4 * vDotN * ny;
+            }
+          }
+        }
+      } else {
+        const { fx, fy } = computeQuadrupoleForce(ion);
+        const totalAx = clamp(ion.ax + fx, -QUADRUPOLE_CONFIG.MAX_ACCEL, QUADRUPOLE_CONFIG.MAX_ACCEL);
+        const totalAy = clamp(ion.ay + fy, -QUADRUPOLE_CONFIG.MAX_ACCEL, QUADRUPOLE_CONFIG.MAX_ACCEL);
+
+        ion.vx += totalAx * dt;
+        ion.vy += totalAy * dt;
+
+        if (!Number.isFinite(ion.vx) || !Number.isFinite(ion.vy)) {
+          ion.vx = 0;
+          ion.vy = 0;
+        }
+
+        const speed = Math.hypot(ion.vx, ion.vy);
+        if (speed > ION_CONFIG.MAX_SPEED) {
+          const scale = ION_CONFIG.MAX_SPEED / speed;
+          ion.vx *= scale;
+          ion.vy *= scale;
+        }
+
+        ion.x += ion.vx * dt;
+        ion.y += ion.vy * dt;
       }
-
-      const speed = Math.hypot(ion.vx, ion.vy);
-      if (speed > ION_CONFIG.MAX_SPEED) {
-        const scale = ION_CONFIG.MAX_SPEED / speed;
-        ion.vx *= scale;
-        ion.vy *= scale;
-      }
-
-      ion.x += ion.vx * dt;
-      ion.y += ion.vy * dt;
 
       if (
         !Number.isFinite(ion.x) ||
