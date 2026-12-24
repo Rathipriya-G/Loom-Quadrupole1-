@@ -452,6 +452,27 @@
     ctx.font = "600 12px system-ui, -apple-system, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(`QUADRUPOLE [${currentCfg.name}]`, cx, cy + 104);
+
+    // Clickable [1] A and [2] B configuration buttons
+    const cfgButtons = [
+      { index: 0, label: "[1] A", x: cx - 74, y: cy - 120, w: 66, h: 24, accent: "#e06c75" },
+      { index: 1, label: "[2] B", x: cx + 8, y: cy - 120, w: 66, h: 24, accent: "#5aa9e6" },
+    ];
+    for (const btn of cfgButtons) {
+      const isActive = quadrupoleState.activeConfig === btn.index;
+      drawRoundedRect(btn.x, btn.y, btn.w, btn.h, 6);
+      ctx.fillStyle = isActive ? btn.accent : "#182034";
+      ctx.fill();
+      ctx.strokeStyle = btn.accent;
+      ctx.lineWidth = isActive ? 2 : 1;
+      ctx.stroke();
+
+      ctx.fillStyle = isActive ? "#0b0e17" : "#cfd8ea";
+      ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(btn.label, btn.x + btn.w / 2, btn.y + btn.h / 2);
+    }
   }
 
   function drawOutputChutes() {
@@ -709,7 +730,7 @@
     ctx.textAlign = "right";
     ctx.fillStyle = "#9aa7c7";
     ctx.font = "400 13px system-ui, -apple-system, sans-serif";
-    ctx.fillText("Space: Spawn | F: Flip Field | Esc: Start", LOGICAL_WIDTH - 24, 22);
+    ctx.fillText("1 / 2 or Click Poles: Field A/B | F: Flip | Space: Spawn | Esc: Start", LOGICAL_WIDTH - 24, 22);
   }
 
   function render() {
@@ -767,42 +788,101 @@
     }
   }
 
-  canvas.addEventListener("mousemove", (event) => {
-    if (currentState !== STATE.START) {
-      return;
+  function isTextInputFocused() {
+    const el = document.activeElement;
+    if (!el) {
+      return false;
     }
+    const tag = el.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+  }
+
+  function setQuadrupoleConfig(index) {
+    quadrupoleState.activeConfig = index === 1 ? 1 : 0;
+    quadrupoleState.switchTimer = 0;
+  }
+
+  function isPointInQuadrupole(point) {
+    const cx = QUADRUPOLE_CONFIG.CENTER_X;
+    const cy = QUADRUPOLE_CONFIG.CENTER_Y;
+    return (
+      point.x >= cx - 86 &&
+      point.x <= cx + 86 &&
+      point.y >= cy - 86 &&
+      point.y <= cy + 86
+    );
+  }
+
+  function getClickedConfigButton(point) {
+    const cx = QUADRUPOLE_CONFIG.CENTER_X;
+    const cy = QUADRUPOLE_CONFIG.CENTER_Y;
+    if (point.y >= cy - 120 && point.y <= cy - 96) {
+      if (point.x >= cx - 74 && point.x <= cx - 8) {
+        return 0;
+      }
+      if (point.x >= cx + 8 && point.x <= cx + 74) {
+        return 1;
+      }
+    }
+    return -1;
+  }
+
+  canvas.addEventListener("mousemove", (event) => {
     const point = getCanvasPoint(event);
-    const isHovered = isPointInButton(point, startButton);
-    if (isHovered !== hoveredStartButton) {
-      hoveredStartButton = isHovered;
-      canvas.style.cursor = isHovered ? "pointer" : "default";
-      render();
+    if (currentState === STATE.START) {
+      const isHovered = isPointInButton(point, startButton);
+      if (isHovered !== hoveredStartButton) {
+        hoveredStartButton = isHovered;
+        canvas.style.cursor = isHovered ? "pointer" : "default";
+        render();
+      }
+    } else if (currentState === STATE.READY) {
+      const overControl = isPointInQuadrupole(point) || getClickedConfigButton(point) !== -1;
+      canvas.style.cursor = overControl ? "pointer" : "default";
     }
   });
 
   canvas.addEventListener("click", (event) => {
-    if (currentState !== STATE.START) {
+    const point = getCanvasPoint(event);
+    if (currentState === STATE.START) {
+      if (isPointInButton(point, startButton)) {
+        startGame();
+      }
       return;
     }
-    const point = getCanvasPoint(event);
-    if (isPointInButton(point, startButton)) {
-      startGame();
+    if (currentState === STATE.READY) {
+      const cfgIdx = getClickedConfigButton(point);
+      if (cfgIdx !== -1) {
+        setQuadrupoleConfig(cfgIdx);
+        return;
+      }
+      if (isPointInQuadrupole(point)) {
+        setQuadrupoleConfig(quadrupoleState.activeConfig === 0 ? 1 : 0);
+      }
     }
   });
 
   window.addEventListener("keydown", (event) => {
+    if (event.repeat || isTextInputFocused()) {
+      return;
+    }
+
     if (currentState === STATE.START && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault();
       startGame();
     } else if (currentState === STATE.READY && event.key === " ") {
       event.preventDefault();
       spawnIon();
+    } else if (currentState === STATE.READY && event.key === "1") {
+      setQuadrupoleConfig(0);
+    } else if (currentState === STATE.READY && event.key === "2") {
+      setQuadrupoleConfig(1);
     } else if (currentState === STATE.READY && (event.key === "f" || event.key === "F")) {
-      quadrupoleState.activeConfig = quadrupoleState.activeConfig === 0 ? 1 : 0;
-      quadrupoleState.switchTimer = 0;
+      setQuadrupoleConfig(quadrupoleState.activeConfig === 0 ? 1 : 0);
     } else if (currentState === STATE.READY && event.key === "Escape") {
       stopLoop();
       currentState = STATE.START;
+      canvas.style.cursor = "default";
       render();
     }
   });
