@@ -475,31 +475,87 @@
     }
   }
 
-  function drawOutputChutes() {
-    const chutes = [
-      { x: 605, y: 365, label: "CHUTE A", accent: "#e06c75" },
-      { x: 725, y: 365, label: "CHUTE B", accent: "#5aa9e6" },
-    ];
+  const CHUTE_CONFIG = {
+    chutes: [
+      {
+        id: "A",
+        label: "CHUTE A",
+        x: 605,
+        y: 365,
+        width: 76,
+        height: 155,
+        accent: "#e06c75",
+        entranceY: 375,
+        entranceH: 20,
+        exitY: 486,
+        exitH: 26,
+      },
+      {
+        id: "B",
+        label: "CHUTE B",
+        x: 725,
+        y: 365,
+        width: 76,
+        height: 155,
+        accent: "#5aa9e6",
+        entranceY: 375,
+        entranceH: 20,
+        exitY: 486,
+        exitH: 26,
+      },
+    ],
+  };
 
-    for (const chute of chutes) {
+  const stats = {
+    supplied: 0,
+    chuteA: 0,
+    chuteB: 0,
+    lost: 0,
+  };
+
+  function resetStats() {
+    stats.supplied = 0;
+    stats.chuteA = 0;
+    stats.chuteB = 0;
+    stats.lost = 0;
+  }
+
+  function drawOutputChutes() {
+    for (const chute of CHUTE_CONFIG.chutes) {
       // Chute body
-      drawRoundedRect(chute.x - 38, chute.y, 76, 155, 10);
+      drawRoundedRect(chute.x - chute.width / 2, chute.y, chute.width, chute.height, 10);
       ctx.fillStyle = "#1d2438";
       ctx.fill();
       ctx.strokeStyle = chute.accent;
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      // Chute mouth
+      // Visible entrance region
       ctx.fillStyle = "#0e1320";
-      ctx.fillRect(chute.x - 26, chute.y + 10, 52, 16);
+      ctx.fillRect(chute.x - 26, chute.entranceY, 52, chute.entranceH);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.15)";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(chute.x - 26, chute.entranceY, 52, chute.entranceH);
+
+      // Visible exit region (destination)
+      ctx.fillStyle = "rgba(15, 22, 38, 0.9)";
+      ctx.fillRect(chute.x - 26, chute.exitY, 52, chute.exitH);
+      ctx.strokeStyle = chute.accent;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(chute.x - 26, chute.exitY, 52, chute.exitH);
+
+      // Per-chute counter inside chute
+      const count = chute.id === "A" ? stats.chuteA : stats.chuteB;
+      ctx.fillStyle = "#e6edf7";
+      ctx.font = "700 18px system-ui, -apple-system, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(count), chute.x, chute.y + 72);
 
       // Chute label
       ctx.fillStyle = "#cfd8ea";
       ctx.font = "600 11px system-ui, -apple-system, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(chute.label, chute.x, chute.y + 172);
+      ctx.fillText(chute.label, chute.x, chute.y + chute.height + 16);
     }
   }
 
@@ -545,8 +601,10 @@
       inTube: true,
       enteredTube: true,
       exitedTube: false,
+      counted: false,
       trail: [],
     });
+    stats.supplied += 1;
   }
 
   function computeQuadrupoleForce(ion) {
@@ -663,17 +721,37 @@
 
         ion.x += ion.vx * dt;
         ion.y += ion.vy * dt;
+
+        // Check chute entrance & exit regions
+        for (const chute of CHUTE_CONFIG.chutes) {
+          const inX = Math.abs(ion.x - chute.x) <= 26;
+          if (inX && ion.y >= chute.entranceY && ion.y <= chute.exitY + chute.exitH) {
+            // Guide gently toward chute center
+            ion.vx *= 0.9;
+            if (ion.y >= chute.exitY && !ion.counted) {
+              ion.counted = true;
+              ion.state = "completed";
+              if (chute.id === "A") {
+                stats.chuteA += 1;
+              } else {
+                stats.chuteB += 1;
+              }
+              break;
+            }
+          }
+        }
       }
 
-      if (
+      if (ion.state === "active" && (
         !Number.isFinite(ion.x) ||
         !Number.isFinite(ion.y) ||
         ion.x < -30 ||
         ion.x > LOGICAL_WIDTH + 30 ||
         ion.y < -30 ||
         ion.y > LOGICAL_HEIGHT + 30
-      ) {
-        ion.state = "expired";
+      )) {
+        ion.state = "lost";
+        stats.lost += 1;
       }
     }
 
@@ -726,6 +804,15 @@
     ctx.fillStyle = "#e6edf7";
     ctx.font = "600 16px system-ui, -apple-system, sans-serif";
     ctx.fillText("G1464: Loom Quadrupole", 24, 22);
+
+    ctx.fillStyle = "#9aa7c7";
+    ctx.font = "600 12px system-ui, -apple-system, sans-serif";
+    const sortedTotal = stats.chuteA + stats.chuteB;
+    ctx.fillText(
+      `Supplied: ${stats.supplied}  |  Chute A: ${stats.chuteA}  |  Chute B: ${stats.chuteB}  |  Sorted: ${sortedTotal}  |  Lost: ${stats.lost}`,
+      24,
+      44
+    );
 
     ctx.textAlign = "right";
     ctx.fillStyle = "#9aa7c7";
@@ -781,6 +868,7 @@
       hoveredStartButton = false;
       canvas.style.cursor = "default";
       ions = [];
+      resetStats();
       spawnTimer = 0;
       spawnIon();
       render();
